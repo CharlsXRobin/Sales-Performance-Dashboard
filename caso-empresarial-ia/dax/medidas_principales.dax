@@ -1,0 +1,106 @@
+// Medidas extraídas del modelo Caso Empresarial IA.
+// DAX: crear cada medida por separado en Power BI Desktop.
+
+Ventas Totales = SUMX(
+    FactVentas,
+    FactVentas[Cantidad] *
+    FactVentas[PrecioUnitario] *
+    (1 - FactVentas[Descuento])
+)
+
+Costo Total = SUMX(
+    FactVentas,
+    FactVentas[Cantidad] *
+    RELATED(DimProductos[CostoUnitario])
+)
+
+Utilidad = [Ventas Totales] - [Costo Total]
+
+Margen Utilidad = DIVIDE(
+    [Utilidad],
+    [Ventas Totales],
+    0
+)
+
+Unidades Vendidas = SUM(FactVentas[Cantidad])
+
+Total Operaciones = DISTINCTCOUNT(FactVentas[VentaID])
+
+Ticket Promedio = DIVIDE(
+    [Ventas Totales],
+    [Total Operaciones],
+    0
+)
+
+Ventas Año Anterior = CALCULATE(
+    [Ventas Totales],
+    SAMEPERIODLASTYEAR(DimFecha[Fecha])
+)
+
+Crecimiento Ventas = DIVIDE(
+    [Ventas Totales] - [Ventas Año Anterior],
+    [Ventas Año Anterior],
+    0
+)
+
+Objetivo Ventas = 100000
+
+Cumplimiento Ventas = DIVIDE(
+    [Ventas Totales],
+    [Objetivo Ventas],
+    0
+)
+
+Ventas Margen Alto = CALCULATE([Ventas Totales], FactVentas[Nivel Margen] = "Margen Alto")
+
+Operaciones Margen Alto = CALCULATE([Total Operaciones], FactVentas[Nivel Margen] = "Margen Alto")
+
+Porcentaje Operaciones Margen Alto = DIVIDE([Operaciones Margen Alto], [Total Operaciones], 0)
+
+Ventas Meses Cerrados = VAR UltimaFecha = CALCULATE(MAX(FactVentas[Fecha]), REMOVEFILTERS())
+RETURN IF(MAX(DimFecha[AñoMes]) <= EOMONTH(UltimaFecha, -1), [Ventas Totales], BLANK())
+
+Ventas Comparables Actual = VAR UltimaFecha = CALCULATE(MAX(FactVentas[Fecha]), REMOVEFILTERS())
+VAR Anio = YEAR(UltimaFecha)
+VAR MesCierre = MONTH(UltimaFecha) - 1
+RETURN CALCULATE([Ventas Totales], FILTER(ALL(DimFecha), DimFecha[Año] = Anio && DimFecha[Mes] <= MesCierre))
+
+Ventas Comparables Anterior = VAR UltimaFecha = CALCULATE(MAX(FactVentas[Fecha]), REMOVEFILTERS())
+VAR Anio = YEAR(UltimaFecha) - 1
+VAR MesCierre = MONTH(UltimaFecha) - 1
+RETURN CALCULATE([Ventas Totales], FILTER(ALL(DimFecha), DimFecha[Año] = Anio && DimFecha[Mes] <= MesCierre))
+
+Crecimiento Comparable = DIVIDE([Ventas Comparables Actual] - [Ventas Comparables Anterior], [Ventas Comparables Anterior], 0)
+
+Participación Ventas = DIVIDE([Ventas Totales], CALCULATE([Ventas Totales], ALLSELECTED(DimProductos)), 0)
+
+Narrativa Ejecutiva = VAR LiderProducto = TOPN(1, ADDCOLUMNS(VALUES(DimProductos[Producto]), "__Ventas", [Ventas Totales]), [__Ventas], DESC, DimProductos[Producto], ASC)
+VAR LiderCategoria = TOPN(1, ADDCOLUMNS(VALUES(DimProductos[Categoría]), "__Ventas", [Ventas Totales]), [__Ventas], DESC, DimProductos[Categoría], ASC)
+VAR LiderSegmento = TOPN(1, ADDCOLUMNS(VALUES(DimClientes[Segmento]), "__Ventas", [Ventas Totales]), [__Ventas], DESC, DimClientes[Segmento], ASC)
+RETURN
+"En la selección actual, las ventas suman " & FORMAT([Ventas Totales], "#,0.00") &
+", con utilidad de " & FORMAT([Utilidad], "#,0.00") & " y margen de " & FORMAT([Margen Utilidad], "0.00%") & "." &
+UNICHAR(10) & UNICHAR(10) &
+"El producto con más ingresos es " & CONCATENATEX(LiderProducto, DimProductos[Producto]) &
+"; la categoría líder es " & CONCATENATEX(LiderCategoria, DimProductos[Categoría]) &
+" y el segmento de mayor venta es " & CONCATENATEX(LiderSegmento, DimClientes[Segmento]) & "." &
+UNICHAR(10) & UNICHAR(10) &
+FORMAT([Porcentaje Operaciones Margen Alto], "0.00%") & " de las operaciones supera el margen del 30%. " &
+"El cumplimiento del objetivo fijo de 100,000 es " & FORMAT([Cumplimiento Ventas], "0.00%") & "." &
+UNICHAR(10) & UNICHAR(10) &
+"Priorizar productos con ventas altas y margen bajo; revisar descuentos y costos antes de impulsar volumen."
+
+// Columna calculada en FactVentas; no es una medida.
+Nivel Margen = IF(
+    DIVIDE(
+        FactVentas[Cantidad] *
+        (
+            FactVentas[PrecioUnitario] * (1 - FactVentas[Descuento]) -
+            RELATED(DimProductos[CostoUnitario])
+        ),
+        FactVentas[Cantidad] * FactVentas[PrecioUnitario] * (1 - FactVentas[Descuento])
+    ) > 0.30,
+    "Margen Alto",
+    "Margen Bajo"
+)
+
